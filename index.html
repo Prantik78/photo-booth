@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>our eight</title>
+<style>
+:root{--ink:#161412;--bg:#EDE8E0;--paper:#FBF9F4;--red:#B8232B}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;align-items:center;gap:14px;padding:22px 14px}
+h1{margin:0;font-size:clamp(32px,6vw,52px);line-height:.95;text-transform:uppercase;font-stretch:75%;font-weight:800;text-align:center}
+#s{white-space:pre-line;margin:0;max-width:50ch;text-align:center;color:#4a443e;word-break:break-all}
+#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:12px;background:var(--paper);box-shadow:0 14px 30px rgba(40,30,20,.22);width:min(100%,780px)}
+.c{position:relative;aspect-ratio:4/3;background:#141210;overflow:hidden}
+.c canvas,.c video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.c video{transform:scaleX(-1);filter:grayscale(1) contrast(1.1)}
+.c.on{outline:3px solid var(--red);outline-offset:-3px;z-index:1}
+.c.mine::after{content:attr(data-n);position:absolute;left:6px;top:4px;color:#ffffff88;font-weight:800}
+#cd{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(36px,9vw,72px);font-weight:800;color:#fff;text-shadow:0 2px 14px #000}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+button{border:0;border-radius:999px;padding:13px 26px;font:800 16px system-ui;letter-spacing:.03em;text-transform:uppercase;background:var(--ink);color:#F6F2EA;cursor:pointer}
+button:active{transform:translateY(2px)}button:disabled{opacity:.4}
+button:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+[hidden]{display:none!important}
+</style></head>
+<body>
+<h1 id="t">our eight</h1>
+<p id="s"></p>
+<div id="grid"></div>
+<div class="row">
+  <button id="snap">Take photo 1 of 4</button>
+  <button id="share" hidden>Copy link</button>
+  <button id="dl" hidden>Download image</button>
+</div>
+<script>
+const $=s=>document.querySelector(s), sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const W=480,H=360;
+const st={role:'host',id:null,host:[],guest:[],busy:false};
+let api=false,stream=null,link='';
+const vid=Object.assign(document.createElement('video'),{muted:true,playsInline:true}),
+      cd=Object.assign(document.createElement('div'),{id:'cd'});
+const cells=[...Array(8)].map((_,i)=>{
+  const c=document.createElement('div');c.className='c';
+  const cv=Object.assign(document.createElement('canvas'),{width:W,height:H});c.append(cv);
+  $('#grid').append(c);return c;});
+const img=src=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.src=src});
+const paint=async(i,src)=>cells[i].querySelector('canvas').getContext('2d').drawImage(await img(src),0,0,W,H);
+const mark=i=>{cells.forEach((c,k)=>c.classList.toggle('on',k===i));if(i!=null)cells[i].append(vid,cd)};
+function show(t,s,btns=[]){$('#t').textContent=t;$('#s').textContent=s;
+  for(const b of ['snap','share','dl'])$('#'+b).hidden=!btns.includes(b)}
+
+/* storage: Cloudflare function if deployed, this browser only otherwise */
+const post=b=>fetch('api/booth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
+const store={
+  async get(id){
+    if(api){const r=await fetch('api/booth?id='+id);if(!r.ok)throw 0;return r.json()}
+    const d=JSON.parse(localStorage['b:'+id]||'null');if(!d)throw 0;return d},
+  async host(f){
+    if(api){const r=await post({role:'host',frames:f});if(!r.ok)throw 0;return (await r.json()).id}
+    const id=Math.random().toString(36).slice(2,12);localStorage['b:'+id]=JSON.stringify({host:f,guest:null});return id},
+  async guest(id,f){
+    if(api){const r=await post({role:'guest',id,frames:f});if(!r.ok)throw 0;return}
+    const d=JSON.parse(localStorage['b:'+id]);d.guest=f;localStorage['b:'+id]=JSON.stringify(d)}
+};
+const mineIds=()=>JSON.parse(localStorage.mine||'[]');
+
+/* one photo per tap: 3-2-1, then it lands in the next box of your row */
+async function snap(){
+  if(st.busy)return;st.busy=true;$('#snap').disabled=true;
+  if(!stream){
+    try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:1280,height:720}});
+      vid.srcObject=stream;await vid.play()}
+    catch{st.busy=false;$('#snap').disabled=false;return show('Camera is blocked','Allow camera access in your browser’s address bar, then tap the button again.',['snap'])}
+  }
+  const base=st.role==='host'?0:4, mine=st.role==='host'?st.host:st.guest, i=base+mine.length;
+  mark(i);
+  for(let n=3;n>0;n--){cd.textContent=n;await sleep(850)}
+  cd.textContent='';
+  const cv=cells[i].querySelector('canvas'),x=cv.getContext('2d'),vw=vid.videoWidth,vh=vid.videoHeight;
+  let sw=vh*W/H,sh=vh;if(sw>vw){sw=vw;sh=vw*H/W}
+  x.save();x.translate(W,0);x.scale(-1,1);x.filter='grayscale(1) contrast(1.1)';
+  x.drawImage(vid,(vw-sw)/2,(vh-sh)/2,sw,sh,0,0,W,H);x.restore();
+  mine.push(cv.toDataURL('image/jpeg',.8));
+  st.busy=false;$('#snap').disabled=false;
+  if(mine.length<4){mark(null);cells[i+1]&&mark(i+1);cells[i].querySelector('video')||0;
+    $('#snap').textContent=`Take photo ${mine.length+1} of 4`}
+  else finish();
+}
+async function finish(){
+  stream.getTracks().forEach(t=>t.stop());stream=null;vid.remove();cd.remove();mark(null);
+  if(st.role==='host'){
+    show('Saving your row…','');
+    try{
+      st.id=await store.host(st.host);localStorage.mine=JSON.stringify([...mineIds(),st.id]);
+      link=location.origin+location.pathname+'?b='+st.id;history.replaceState(null,'','?b='+st.id);
+      show('Your row is done','Send this link to your partner. They add the second row, then you both can download the full picture.\n'+link,['share']);
+      poll();
+    }catch{show('Couldn’t save','Check your connection and reload to try again.')}
+  }else{
+    show('Sending your row…','');
+    try{await store.guest(st.id,st.guest);result()}
+    catch{show('Couldn’t send','Someone may have already finished this one, or your connection dropped.')}
+  }
+}
+function poll(){
+  const t=setInterval(async()=>{try{const d=await store.get(st.id);
+    if(d.guest){clearInterval(t);st.guest=d.guest;await Promise.all(d.guest.map((s,k)=>paint(4+k,s)));result()}}catch{}},4000)}
+function result(){show('Your eight, together','Download it as one picture.',['dl'])}
+
+/* the 4 x 2 picture */
+async function download(){
+  const B=24,G=8,fw=B*2+W*4+G*3,fh=B*2+H*2+G+70,c=Object.assign(document.createElement('canvas'),{width:fw,height:fh}),x=c.getContext('2d');
+  x.fillStyle='#FBF9F4';x.fillRect(0,0,fw,fh);
+  const all=[...st.host,...st.guest];
+  for(let k=0;k<8;k++)x.drawImage(await img(all[k]),B+(k%4)*(W+G),B+Math.floor(k/4)*(H+G),W,H);
+  x.fillStyle='#161412';x.font='700 30px system-ui';x.textAlign='center';
+  x.fillText(new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}).toLowerCase(),fw/2,fh-26);
+  c.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='our-eight.png';a.click()});
+}
+
+$('#snap').onclick=snap;$('#dl').onclick=download;
+$('#share').onclick=async()=>{
+  if(navigator.share){try{await navigator.share({title:'our eight',text:'Add your row:',url:link});return}catch(e){if(e.name==='AbortError')return}}
+  try{await navigator.clipboard.writeText(link);$('#share').textContent='Copied'}catch{}
+};
+
+(async()=>{
+  api=await fetch('api/booth?ping=1').then(r=>r.ok?r.json():null).then(j=>!!(j&&j.ok)).catch(()=>false);
+  const id=new URLSearchParams(location.search).get('b');
+  if(!id){show('Take your row','Four photos, one tap each. Then send the link to your partner.',['snap']);mark(0);return}
+  st.id=id;link=location.href;let d;
+  try{d=await store.get(id)}catch{return show('Nothing here','This link doesn’t have photos. Ask for a new one, or start your own at the home page.')}
+  st.host=d.host;await Promise.all(d.host.map((s,k)=>paint(k,s)));
+  if(d.guest){st.guest=d.guest;await Promise.all(d.guest.map((s,k)=>paint(4+k,s)));return result()}
+  if(mineIds().includes(id)){show('Waiting for your partner','Your row is saved. This page updates when they finish.\n'+link,['share']);return poll()}
+  st.role='guest';show('Add your row','The top row is already there. Take four photos for the bottom row.',['snap']);mark(4);
+})();
+</script>
+</body></html>
